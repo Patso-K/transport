@@ -27,7 +27,7 @@ select{flex:1;min-width:0;min-height:48px;font:600 16px system-ui,sans-serif;col
 <div id="map"></div><div id="bar"><select id="route" aria-label="Маршрут"><option value="">Увесь транспорт поруч</option></select><button id="fb" aria-label="Улюблені маршрути" aria-expanded="false" aria-controls="fp"><svg viewBox="0 0 24 24"><path d="M12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4-5.8-3-5.8 3 1.1-6.4-4.7-4.6 6.5-.9z"/></svg></button></div><section id="fp" hidden aria-label="Улюблені маршрути"></section><div id="box"><div id="key"></div><p id="msg" role="status">Завантажую карту…</p></div>
 <script>
 // Браузер може показати збережену стару сторінку: порівнюємо BUILD із сервером і один раз перезавантажуємо. Змінюйте BUILD з кожною публікацією.
-const BUILD='2026-12-24.3';
+const BUILD='2026-12-24.4';
 async function fresh(){if(!location.protocol.startsWith('http'))return;try{const t=await(await fetch(location.pathname,{cache:'no-cache'})).text(),b=(t.match(/const BUILD='([^']+)'/)||[])[1];
  if(b&&b!==BUILD&&sessionStorage.getItem('build')!==b){sessionStorage.setItem('build',b);location.reload()}}catch{}}
 fresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden)fresh()});
@@ -72,7 +72,28 @@ let stops=[];
 // Маршрут, підсвічений натисканням на транспорт. Решта транспорту блідне, масштаб карти не змінюється.
 let hi='';const shapes={};
 const mark=c=>c.e.classList.toggle('on',c.d.route===hi);
-const loadShape=async(n,type)=>shapes[n]||=({s:((await get('/routes/static/'+encodeURIComponent(n))).shapes||[]).filter(x=>x.length>1),c:paint(type)});
+// Лінія в міських даних біля зупинок часто проскакує далі й повертається, тож виходять зайві петлі.
+// Будуємо граф із відрізків самої лінії (з їхнім напрямком) і шукаємо найкоротший шлях через зупинки по порядку.
+function tidy(line,stops){
+ const M=111320,K=M*Math.cos(line[0][0]*Math.PI/180),dist=(a,b)=>Math.hypot((a[0]-b[0])*M,(a[1]-b[1])*K);
+ const P=[],id=new Map(),E=[],node=p=>{const k=p[0].toFixed(5)+','+p[1].toFixed(5);let i=id.get(k);if(i===undefined){i=P.length;id.set(k,i);P.push(p);E.push(new Map())}return i};
+ let prev=node(line[0]);
+ for(let i=1;i<line.length;i++){const a=line[i-1],b=line[i],n=Math.max(1,Math.ceil(dist(a,b)/20));for(let j=1;j<=n;j++){const v=node(j===n?b:[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);if(v!==prev)E[prev].set(v,dist(P[prev],P[v]));prev=v}}
+ const N=P.length,NEAR=50,SKIP=3000,layers=[];let cost=null;
+ for(const s of stops){const near=P.map(p=>dist(p,s));if(Math.min(...near)>NEAR)continue;
+  // Найкоротші шляхи від попередньої зупинки
+  const g=cost?cost.slice():new Array(N).fill(0),from=new Int32Array(N).fill(-1);
+  if(cost){const h=[];const push=(c,v)=>{let i=h.push([c,v])-1;while(i){const p=i-1>>1;if(h[p][0]<=h[i][0])break;[h[p],h[i]]=[h[i],h[p]];i=p}},take=()=>{const t=h[0],l=h.pop();if(h.length){h[0]=l;let i=0;for(;;){let m=2*i+1;if(m>=h.length)break;if(m+1<h.length&&h[m+1][0]<h[m][0])m++;if(h[i][0]<=h[m][0])break;[h[m],h[i]]=[h[i],h[m]];i=m}}return t};
+   g.forEach((c,v)=>c<1/0&&push(c,v));while(h.length){const[c,v]=take();if(c>g[v])continue;for(const[w,l]of E[v])if(c+l<g[w]){g[w]=c+l;from[w]=v;push(c+l,w)}}}
+  // Зупинку, заради якої довелося б робити великий гак, пропускаємо
+  const best=g.map((c,v)=>c+(near[v]<=NEAR?near[v]*3:SKIP));
+  layers.push(from);cost=best}
+ if(!cost)return line;
+ let v=cost.indexOf(Math.min(...cost));if(!(cost[v]<1/0))return line;
+ const out=[v];for(let i=layers.length-1;i>=0;i--)while(layers[i][v]>=0){v=layers[i][v];out.push(v)}
+ const path=out.reverse().map(i=>P[i]),lost=stops.filter(s=>P.some(p=>dist(p,s)<=60)&&!path.some(p=>dist(p,s)<=60)).length;
+ return lost>1?line:path}
+const loadShape=async(n,type)=>{if(!shapes[n]){const d=await get('/routes/static/'+encodeURIComponent(n));shapes[n]={c:paint(type),s:(d.shapes||[]).map((x,i)=>{if(x.length<2)return x;try{return tidy(x,(d.stops?.[i]||[]).map(q=>q.loc).filter(Array.isArray))}catch{return x}}).filter(x=>x.length>1)}}return shapes[n]};
 async function light(n,type){if($('route').value||n===hi)return;hi=n;$('map').classList.toggle('hi',!!n);cars.forEach(mark);shape=null;drawLine();drawStops();if(!n)return;
  try{const s=await loadShape(n,type);if(hi===n){shape=s;drawLine()}}catch{if(hi===n){light('');say('Не вдалося завантажити лінію маршруту. Натисніть ще раз.',1)}}}
 // Без маршруту зупинки видно зблизька, а для вибраного маршруту лише його зупинки, і здалеку теж.

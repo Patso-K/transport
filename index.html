@@ -27,7 +27,7 @@ select{flex:1;min-width:0;min-height:48px;font:600 16px system-ui,sans-serif;col
 <div id="map"></div><div id="bar"><select id="route" aria-label="Маршрут"><option value="">Увесь транспорт поруч</option></select><button id="fb" aria-label="Улюблені маршрути" aria-expanded="false" aria-controls="fp"><svg viewBox="0 0 24 24"><path d="M12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4-5.8-3-5.8 3 1.1-6.4-4.7-4.6 6.5-.9z"/></svg></button></div><section id="fp" hidden aria-label="Улюблені маршрути"></section><div id="box"><div id="key"></div><p id="msg" role="status">Завантажую карту…</p></div>
 <script>
 // Браузер може показати збережену стару сторінку: порівнюємо BUILD із сервером і один раз перезавантажуємо. Змінюйте BUILD з кожною публікацією.
-const BUILD='2026-12-24.4';
+const BUILD='2026-12-24.5';
 async function fresh(){if(!location.protocol.startsWith('http'))return;try{const t=await(await fetch(location.pathname,{cache:'no-cache'})).text(),b=(t.match(/const BUILD='([^']+)'/)||[])[1];
  if(b&&b!==BUILD&&sessionStorage.getItem('build')!==b){sessionStorage.setItem('build',b);location.reload()}}catch{}}
 fresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden)fresh()});
@@ -92,7 +92,7 @@ function tidy(line,stops){
  let v=cost.indexOf(Math.min(...cost));if(!(cost[v]<1/0))return line;
  const out=[v];for(let i=layers.length-1;i>=0;i--)while(layers[i][v]>=0){v=layers[i][v];out.push(v)}
  const path=out.reverse().map(i=>P[i]),lost=stops.filter(s=>P.some(p=>dist(p,s)<=60)&&!path.some(p=>dist(p,s)<=60)).length;
- return lost>1?line:path}
+ return lost>1||path.length<line.length/10?line:path}
 const loadShape=async(n,type)=>{if(!shapes[n]){const d=await get('/routes/static/'+encodeURIComponent(n));shapes[n]={c:paint(type),s:(d.shapes||[]).map((x,i)=>{if(x.length<2)return x;try{return tidy(x,(d.stops?.[i]||[]).map(q=>q.loc).filter(Array.isArray))}catch{return x}}).filter(x=>x.length>1)}}return shapes[n]};
 async function light(n,type){if($('route').value||n===hi)return;hi=n;$('map').classList.toggle('hi',!!n);cars.forEach(mark);shape=null;drawLine();drawStops();if(!n)return;
  try{const s=await loadShape(n,type);if(hi===n){shape=s;drawLine()}}catch{if(hi===n){light('');say('Не вдалося завантажити лінію маршруту. Натисніть ще раз.',1)}}}

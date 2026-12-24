@@ -44,7 +44,7 @@ select{flex:1;min-width:0;min-height:48px;font:600 16px system-ui,sans-serif;col
 // Тема: вибір людини, а якщо його немає, то тема телефона
 {let t;try{t=localStorage.getItem('theme')}catch{}document.documentElement.dataset.theme=t==='dark'||t==='light'?t:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'}
 // Браузер може показати збережену стару сторінку: порівнюємо BUILD із сервером і один раз перезавантажуємо. Змінюйте BUILD з кожною публікацією.
-const BUILD='2026-12-24.9';
+const BUILD='2026-12-24.10';
 async function fresh(){if(!location.protocol.startsWith('http'))return;try{const t=await(await fetch(location.pathname,{cache:'no-cache'})).text(),b=(t.match(/const BUILD='([^']+)'/)||[])[1];
  if(b&&b!==BUILD&&sessionStorage.getItem('build')!==b){sessionStorage.setItem('build',b);location.reload()}}catch{}}
 fresh();document.addEventListener('visibilitychange',()=>{if(!document.hidden)fresh()});
@@ -165,7 +165,9 @@ function drawStops(){if(!ready)return;const n=$('route').value||hi,own=trip?trip
 map.on('click',e=>{if(pick){setTimeout(()=>setPoint(pick,{loc:[e.lngLat.lat,e.lngLat.lng],name:'Точка на карті'}));return}if(!ready)return;const{x,y}=e.point,f=map.queryRenderedFeatures([[x-14,y-14],[x+14,y+14]],{layers:['stops']}).map(f=>({f,p:map.project(f.geometry.coordinates)})).sort((a,b)=>Math.hypot(a.p.x-x,a.p.y-y)-Math.hypot(b.p.x-x,b.p.y-y))[0]?.f;if(!f){light('');return}
  const d=document.createElement('div'),b=document.createElement('b');b.textContent=f.properties.name;d.append(b,'Зупинка № '+f.properties.code,document.createElement('br'),f.properties.routes||'Маршрути не вказані');pop.id=null;setTimeout(()=>pop.setDOMContent(d).setLngLat(f.geometry.coordinates).addTo(map))});
 map.on('mousemove','stops',()=>map.getCanvas().style.cursor='pointer');map.on('mouseleave','stops',()=>map.getCanvas().style.cursor='');
-again('/stops.json',L=>{stops=L.filter(s=>Array.isArray(s.location)&&s.location.every(Number.isFinite));drawStops()});
+// Виправлені місця зупинок, які в даних міста стоять не там. Ключ: номер зупинки.
+const MOVED={769:[49.86931,24.01155],770:[49.8692,24.01155]}; // Заозерні провулки
+again('/stops.json',L=>{for(const s of L)if(MOVED[s.code])s.location=MOVED[s.code];stops=L.filter(s=>Array.isArray(s.location)&&s.location.every(Number.isFinite));drawStops()});
 // Розмір ярличків залежить від масштабу: [масштаб, пікселі]. Дрібні стають точками без номера.
 const SIZE=[[11,10],[12,13],[13,22],[13.6,28],[14.5,34],[15.5,40]];
 function resize(){const z=map.getZoom();let i=SIZE.findIndex(p=>p[0]>=z),v;if(i<0)v=40;else if(!i)v=10;else{const[a,x]=SIZE[i-1],[b,y]=SIZE[i];v=x+(y-x)*(z-a)/(b-a)}
